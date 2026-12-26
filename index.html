@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D7A72" />
+  <meta name="description" content="SalliTrack LK — Sri Lankan LKR money manager with mobile camera bill scanning, OCR auto-fill, and item-by-item total calculation." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <title>SalliTrack LK — Money Manager &amp; Bill Scanner</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Brand Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none">
+            <rect x="5" y="3.5" width="18" height="21" rx="3.5" stroke="#fff" stroke-width="2.1"/>
+            <path d="M9.5 9.5H18.5M9.5 13.8H16M9.5 18H13.5" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+            <circle cx="19" cy="19.5" r="5.5" fill="#112A2C"/>
+            <path d="M16.5 19.6L18.2 21.3L21.5 17.8" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="brand-name">SalliTrack <span>LK</span></div>
+      </div>
+      <div class="header-meta" id="headerDate">Saturday, December 26</div>
+    </header>
+
+    <main class="app-main">
+      <!-- ==================== HOME VIEW ==================== -->
+      <section class="view active" id="view-home" aria-label="Home Dashboard">
+        <div class="page-heading">
+          <h1 class="page-title" data-i18n="nav_home">Home</h1>
+          <p class="page-subtitle" data-i18n="this_month">This month</p>
+        </div>
+
+        <div class="hero-card">
+          <div class="hero-top">
+            <span class="hero-label" data-i18n="this_month">This month</span>
+            <button class="hero-icon-btn" id="btnHeroReports" type="button" aria-label="View Reports">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 3v18h18"/><path d="M7 15l4-4 4 3 5-6"/>
+              </svg>
+            </button>
+          </div>
+          <div class="hero-amount" id="homeMonthTotal">LKR 0</div>
+          <div class="hero-budget-bar hidden" id="homeBudgetWrap">
+            <div class="hero-budget-meta">
+              <span id="homeBudgetText">Budget</span>
+              <span id="homeBudgetPct">0%</span>
+            </div>
+            <div class="hero-budget-track">
+              <div class="hero-budget-fill" id="homeBudgetFill" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-row">
+          <button class="btn btn-primary" id="btnHomeScan" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/>
+              <path d="M7 12h10"/>
+            </svg>
+            <span data-i18n="scan_receipt">Scan a receipt</span>
+          </button>
+          <button class="btn btn-mint" id="btnHomeAdd" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            <span data-i18n="add">Add</span>
+          </button>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="today">Today</span>
+            <span class="stat-value" id="statToday">LKR 0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="this_week">This week</span>
+            <span class="stat-value" id="statWeek">LKR 0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="this_year">This year</span>
+            <span class="stat-value" id="statYear">LKR 0</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="daily_trend">Daily trend</h2>
+            <span class="trend-tooltip" id="trendTooltip">Today: LKR 0</span>
+          </div>
+          <div class="trend-chart" id="dailyTrendChart"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="by_category">By category</h2>
+            <button class="card-link" id="btnCatReports" type="button" data-i18n="nav_reports">Reports</button>
+          </div>
+          <div class="category-list" id="homeCategoryList"></div>
+        </div>
+
+        <div class="section-header">
+          <h2 class="card-title" data-i18n="recent_activity">Recent activity</h2>
+          <button class="card-link" id="btnSeeAllHistory" type="button" data-i18n="see_all">See all</button>
+        </div>
+        <div class="card" style="padding: 14px 16px;">
+          <div class="tx-list" id="homeRecentList"></div>
+        </div>
+        <p class="top-cat-note" id="topCategoryNote"></p>
+      </section>
+
+      <!-- ==================== SCAN VIEW (Camera + Screenshot 2 Auto-fill Form!) ==================== -->
+      <section class="view" id="view-scan" aria-label="Scan Receipt">
+        <div class="page-heading">
+          <h1 class="page-title" id="scanFormTitle" data-i18n="scan_title">Scan Bill</h1>
+          <p class="page-subtitle" id="scanSubtitle">LKR · DD/MM/YYYY · Camera OCR Auto-Fill</p>
+        </div>
+
+        <!-- Hidden real mobile file input with rear camera hint -->
+        <input type="file" id="receiptFileInput" accept="image/*" capture="environment" class="hidden" />
+        <input type="file" id="receiptGalleryInput" accept="image/*" class="hidden" />
+
+        <!-- Camera & Upload Hero Box -->
+        <div class="scan-hero-box">
+          <div class="camera-stage" id="cameraStage">
+            <video id="cameraVideo" class="hidden" autoplay playsinline muted></video>
+            <img id="capturedPreview" class="captured-preview hidden" alt="Captured receipt preview" />
+            <div class="scan-frame-guide hidden" id="scanGuide">
+              <div class="scan-laser"></div>
+            </div>
+            <div class="camera-idle" id="cameraIdle">
+              <div class="camera-idle-icon">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/>
+                  <rect x="8" y="8" width="8" height="8" rx="1.5"/>
+                </svg>
+              </div>
+              <h3 data-i18n="scan_ready_title">Ready to scan your bill</h3>
+              <p data-i18n="scan_ready_desc">Use mobile camera or upload a receipt photo. Shop name, date, items &amp; total will auto-fill below.</p>
+            </div>
+          </div>
+
+          <div class="scan-progress hidden" id="scanProgress">
+            <div class="scan-progress-top">
+              <span id="scanStatusText">Reading receipt...</span>
+              <span id="scanProgressPct">0%</span>
+            </div>
+            <div class="scan-progress-track">
+              <div class="scan-progress-fill" id="scanProgressFill" style="width: 0%"></div>
+            </div>
+          </div>
+
+          <div class="scan-controls">
+            <div class="scan-controls-row" id="scanIdleControls">
+              <button class="btn btn-primary" id="btnOpenCamera" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                  <circle cx="12" cy="13" r="4"/>
+                </svg>
+                <span data-i18n="camera">Camera</span>
+              </button>
+              <button class="btn btn-scan-dark" id="btnUploadBill" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                <span data-i18n="upload">Upload</span>
+              </button>
+            </div>
+
+            <div class="scan-controls-row hidden" id="scanLiveControls">
+              <button class="btn btn-primary" id="btnCaptureFrame" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/>
+                </svg>
+                <span data-i18n="capture_read">Capture &amp; Read</span>
+              </button>
+              <button class="btn btn-scan-dark" id="btnStopCamera" type="button">
+                <span data-i18n="cancel">Cancel</span>
+              </button>
+            </div>
+
+            <div>
+              <div style="font-size:11px;color:rgba(255,255,255,0.62);margin-bottom:6px;font-weight:600;" data-i18n="try_demo">Try sample Sri Lankan bill:</div>
+              <div class="demo-receipts">
+                <button class="demo-pill" type="button" data-demo="keells">🛒 Keells Super</button>
+                <button class="demo-pill" type="button" data-demo="pns">🍛 Perera &amp; Sons</button>
+                <button class="demo-pill" type="button" data-demo="sarasavi">📚 Sarasavi Bookshop</button>
+                <button class="demo-pill" type="button" data-demo="ioc">⛽ Lanka IOC</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- OCR Result Form (Screenshot 2 exact style!) -->
+        <div id="scanFormHost"></div>
+      </section>
+
+      <!-- ==================== ADD VIEW (Screenshot 2 layout!) ==================== -->
+      <section class="view" id="view-add" aria-label="Add Expense">
+        <div class="page-heading">
+          <h1 class="page-title" id="addPageTitle" data-i18n="add">Add</h1>
+          <p class="page-subtitle">LKR · DD/MM/YYYY</p>
+        </div>
+
+        <button class="btn btn-mint btn-block" id="btnQuickScanFromAdd" type="button" style="margin-bottom:14px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/>
+            <path d="M7 12h10"/>
+          </svg>
+          <span data-i18n="scan_autofill">Scan a bill to auto-fill below</span>
+        </button>
+
+        <div id="addFormHost"></div>
+      </section>
+
+      <!-- ==================== HISTORY VIEW ==================== -->
+      <section class="view" id="view-history" aria-label="Expense History">
+        <div class="page-heading">
+          <h1 class="page-title" data-i18n="nav_history">History</h1>
+          <p class="page-subtitle" id="historySummary">All recorded expenses</p>
+        </div>
+
+        <div class="search-bar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/>
+          </svg>
+          <input type="search" class="input" id="historySearch" placeholder="Search shop, item, or category..." />
+        </div>
+
+        <div class="filter-scroll" id="historyFilterPills"></div>
+        <div id="historyListWrap"></div>
+      </section>
+
+      <!-- ==================== REPORTS VIEW ==================== -->
+      <section class="view" id="view-reports" aria-label="Reports and Analytics">
+        <div class="page-heading">
+          <h1 class="page-title" data-i18n="nav_reports">Reports</h1>
+          <p class="page-subtitle" data-i18n="reports_sub">Spending breakdown &amp; insights</p>
+        </div>
+
+        <div class="month-switcher">
+          <button class="month-btn" id="btnPrevMonth" type="button" aria-label="Previous month">‹</button>
+          <span class="month-label" id="reportMonthLabel">December 2026</span>
+          <button class="month-btn" id="btnNextMonth" type="button" aria-label="Next month">›</button>
+        </div>
+
+        <div class="stats-grid" style="grid-template-columns: 1fr 1fr;">
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="month_total">Total spent</span>
+            <span class="stat-value" id="reportTotal" style="font-size:18px;">LKR 0</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label" data-i18n="avg_daily">Daily average</span>
+            <span class="stat-value" id="reportAvg" style="font-size:18px;">LKR 0</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="cat_share">Category share</h2>
+            <span class="stat-label" id="reportTxCount">0 bills</span>
+          </div>
+          <div id="reportDonutWrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="six_month_trend">6-month trend</h2>
+          </div>
+          <div class="mini-bar-chart" id="reportSixMonthChart"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title" data-i18n="top_shops">Top shops</h2>
+          </div>
+          <div class="category-list" id="reportTopShops"></div>
+        </div>
+
+        <button class="btn btn-outline btn-block" id="btnExportCsv" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span data-i18n="export_csv">Export CSV Report</span>
+        </button>
+      </section>
+
+      <!-- ==================== SETTINGS VIEW ==================== -->
+      <section class="view" id="view-settings" aria-label="Settings">
+        <div class="page-heading">
+          <h1 class="page-title" data-i18n="nav_settings">Settings</h1>
+          <p class="page-subtitle" data-i18n="settings_sub">Customize SalliTrack LK</p>
+        </div>
+
+        <div class="card">
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4 data-i18n="language">Language</h4>
+              <p data-i18n="language_desc">Switch between English and Sinhala labels</p>
+            </div>
+            <div class="lang-toggle">
+              <button class="lang-btn active" type="button" data-lang="en">EN</button>
+              <button class="lang-btn" type="button" data-lang="si">සිං</button>
+            </div>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4 data-i18n="monthly_budget">Monthly budget (LKR)</h4>
+              <p data-i18n="monthly_budget_desc">Shows progress bar on Home screen</p>
+            </div>
+            <input type="number" class="input" id="settingBudget" style="width:128px;min-height:40px;text-align:right;font-weight:700;" placeholder="50000" min="0" step="500" />
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4 data-i18n="auto_sync_label">Auto-calculate total from items</h4>
+              <p data-i18n="auto_sync_desc">Sum bill items automatically into Amount</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="settingAutoSync" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h4 data-i18n="auto_cat_label">Auto-detect category</h4>
+              <p data-i18n="auto_cat_desc">Guess category from shop name when scanning</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="settingAutoCat" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:10px;" data-i18n="custom_categories">Custom categories</h2>
+          <div style="display:flex;gap:8px;">
+            <input type="text" class="input" id="newCatEmoji" value="🏷️" maxlength="4" style="width:56px;text-align:center;min-height:42px;padding:0 6px;" />
+            <input type="text" class="input" id="newCatName" placeholder="e.g. Pets, Gym, Kids" style="min-height:42px;" />
+            <button class="btn btn-primary btn-sm" id="btnAddCategory" type="button" style="min-height:42px;">Add</button>
+          </div>
+          <div class="custom-cat-list" id="customCatList"></div>
+        </div>
+
+        <div class="card">
+          <h2 class="card-title" style="margin-bottom:12px;" data-i18n="data_backup">Data &amp; Backup</h2>
+          <div style="display:flex;flex-direction:column;gap:9px;">
+            <button class="btn btn-mint btn-block" id="btnExportJson" type="button" data-i18n="backup_json">Download JSON Backup</button>
+            <button class="btn btn-outline btn-block" id="btnImportJson" type="button" data-i18n="restore_json">Restore from Backup</button>
+            <input type="file" id="importJsonInput" accept="application/json" class="hidden" />
+            <button class="btn btn-outline btn-block" id="btnSeedSamples" type="button" data-i18n="load_samples">Load Sample Expenses</button>
+            <button class="btn btn-danger btn-block" id="btnClearData" type="button" data-i18n="clear_all">Clear All Data</button>
+          </div>
+        </div>
+
+        <div class="card" style="background:var(--surface-subtle);">
+          <h2 class="card-title" style="margin-bottom:6px;">Install on Phone (PWA)</h2>
+          <p class="ocr-note" style="margin:0;">
+            Host this folder over HTTPS (e.g. Netlify, Vercel, or GitHub Pages), open on your phone browser, then tap <strong>"Add to Home Screen"</strong> for full mobile rear-camera scanning like a native app. All bills are stored privately on your device!
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar (6 tabs matching Screenshot 1!) -->
+    <nav class="bottom-nav" aria-label="Primary Navigation">
+      <button class="nav-item active" type="button" data-view="home">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+          <rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/>
+          <rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>
+          <rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/>
+          <rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>
+        </svg>
+        <span data-i18n="nav_home">Home</span>
+      </button>
+
+      <button class="nav-item" type="button" data-view="scan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v2M16 20h2a2 2 0 0 0 2-2v-2"/>
+          <path d="M7 12h10"/>
+        </svg>
+        <span data-i18n="nav_scan">Scan</span>
+      </button>
+
+      <button class="nav-item" type="button" data-view="add">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="M12 8v8M8 12h8"/>
+        </svg>
+        <span data-i18n="nav_add">Add</span>
+      </button>
+
+      <button class="nav-item" type="button" data-view="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="5" cy="7" r="1" fill="currentColor"/><path d="M9 7h11"/>
+          <circle cx="5" cy="12" r="1" fill="currentColor"/><path d="M9 12h11"/>
+          <circle cx="5" cy="17" r="1" fill="currentColor"/><path d="M9 17h11"/>
+        </svg>
+        <span data-i18n="nav_history">History</span>
+      </button>
+
+      <button class="nav-item" type="button" data-view="reports">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="4" width="16" height="16" rx="2.5"/>
+          <path d="M8.5 16v-3M12 16V8.5M15.5 16v-5"/>
+        </svg>
+        <span data-i18n="nav_reports">Reports</span>
+      </button>
+
+      <button class="nav-item" type="button" data-view="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span data-i18n="nav_settings">Settings</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="appModal" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modalTitle">Details</h3>
+        <button class="modal-close" id="modalCloseBtn" type="button" aria-label="Close">×</button>
+      </div>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Tesseract.js OCR Engine (loaded lazily when scanning real photos) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+  <script src="./ocr.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "name": "SalliTrack LK — Money Manager & Bill Scanner",
+  "short_name": "SalliTrack LK",
+  "description": "Smart Sri Lankan LKR money manager with mobile camera bill scanning, OCR auto-fill, and item-by-item total calculation.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F3F6F3",
+  "theme_color": "#0D7A72",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
