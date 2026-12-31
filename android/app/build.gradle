@@ -1,0 +1,72 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace 'lk.sallitrack.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "lk.sallitrack.app"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            def storePath = System.getenv("SALLITRACK_KEYSTORE") ?: keystoreProps['storeFile']
+            def storePass = System.getenv("SALLITRACK_STORE_PASSWORD") ?: keystoreProps['storePassword']
+            def alias = System.getenv("SALLITRACK_KEY_ALIAS") ?: keystoreProps['keyAlias']
+            def kPass = System.getenv("SALLITRACK_KEY_PASSWORD") ?: keystoreProps['keyPassword']
+            if (storePath && file(storePath).exists() && storePass && alias && kPass) {
+                storeFile file(storePath)
+                storePassword storePass
+                keyAlias alias
+                keyPassword kPass
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix ".debug"
+            debuggable true
+            minifyEnabled false
+        }
+        release {
+            debuggable false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.activity:activity:1.9.3'
+}
