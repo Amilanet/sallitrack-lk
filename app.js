@@ -257,11 +257,172 @@
     return `${m[3]}/${m[2]}/${m[1]}`;
   }
 
+  // ==================== SECURITY HELPERS ====================
+  const SAFE_DATA_IMG_RE = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+  const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+  const SAFE_ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const SAFE_TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const MAX_BACKUP_BYTES = 5 * 1024 * 1024; // 5 MB max JSON import
+  const MAX_EXPENSES = 5000;
+  const MAX_CATEGORIES = 60;
+  const MAX_PIN_ATTEMPTS = 5;
+  const PIN_LOCKOUT_MS = 30000;
+
+  let pinFailedAttempts = 0;
+  let pinLockoutUntil = 0;
+
+  function sanitizeString(val, maxLen = 180) {
+    if (typeof val !== 'string') return '';
+    return val.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+  }
+
+  function sanitizeImageDataUrl(url) {
+    if (typeof url !== 'string') return null;
+    const trimmed = url.trim();
+    if (trimmed.length > 700000) return null; // ~500KB base64 cap
+    return SAFE_DATA_IMG_RE.test(trimmed) ? trimmed : null;
+  }
+
+  function sanitizeHexColor(color, fallback = '#0D7A72') {
+    if (typeof color !== 'string') return fallback;
+    const trimmed = color.trim();
+    return SAFE_HEX_COLOR_RE.test(trimmed) ? trimmed : fallback;
+  }
+
+  function csvCell(val) {
+    let s = String(val ?? '').replace(/\r?\n/g, ' ');
+    // Neutralize CSV formula injection (Excel/Sheets)
+    if (/^[=+\-@\t\r]/.test(s)) {
+      s = "'" + s;
+    }
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
+  function safeFilename(name, fallback = 'sallitrack-export.txt') {
+    const cleaned = String(name || '').replace(/[^A-Za-z0-9._\-]/g, '_').replace(/\.+/g, '.').slice(0, 80);
+    return cleaned && cleaned !== '.' ? cleaned : fallback;
+  }
+
+  function sanitizeCategory(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const name = sanitizeString(raw.name, 40);
+    if (!name) return null;
+    const emoji = sanitizeString(raw.emoji, 6) || '🏷️';
+    const color = sanitizeHexColor(raw.color, '#0D7A72');
+    return { name, emoji, color };
+  }
+
+  function sanitizeExpense(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const amount = Number(raw.amount);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) return null;
+    const dateIso = typeof raw.dateIso === 'string' && SAFE_ISO_DATE_RE.test(raw.dateIso)
+      ? raw.dateIso
+      : formatDateISO(new Date());
+    const time = typeof raw.time === 'string' && SAFE_TIME_RE.test(raw.time) ? raw.time : '';
+    const allowedPay = ['Cash', 'Card', 'LankaQR / Bank'];
+    const paymentMethod = allowedPay.includes(raw.paymentMethod) ? raw.paymentMethod : 'Cash';
+    const items = Array.isArray(raw.items)
+      ? raw.items
+          .slice(0, 60)
+          .map((it) => {
+            if (!it || typeof it !== 'object') return null;
+            const qty = Number(it.qty);
+            const unitPrice = Number(it.unitPrice);
+            if (!Number.isFinite(qty) || qty <= 0 || qty > 10000) return null;
+            if (!Number.isFinite(unitPrice) || unitPrice < 0 || unitPrice > 100000000) return null;
+            return {
+              name: sanitizeString(it.name, 80) || 'Item',
+              qty: Math.round(qty * 1000) / 1000,
+              unitPrice: Math.round(unitPrice * 100) / 100
+            };
+          })
+          .filter(Boolean)
+      : [];
+    const receiptThumb = sanitizeImageDataUrl(raw.receiptThumb);
+    const idRaw = sanitizeString(raw.id, 48).replace(/[^A-Za-z0-9_\-]/g, '');
+    return {
+      id: idRaw || uid(),
+      amount: Math.round(amount * 100) / 100,
+      merchant: sanitizeString(raw.merchant, 100),
+      description: sanitizeString(raw.description, 140),
+      category: sanitizeString(raw.category, 40) || 'Other',
+      dateIso,
+      time,
+      paymentMethod,
+      notes: sanitizeString(raw.notes, 300),
+      items,
+      receiptThumb,
+      hasReceipt: Boolean(raw.hasReceipt || receiptThumb),
+      createdAt: Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : Date.now()
+    };
+  }
+
+  function sanitizeSettings(raw) {
+    const base = {
+      lang: 'en',
+      monthlyBudget: 40000,
+      autoSyncItems: true,
+      autoDetectCategory: true,
+      pinHash: '',
+      pinSalt: ''
+    };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+    base.lang = raw.lang === 'si' ? 'si' : 'en';
+    const budget = Number(raw.monthlyBudget);
+    base.monthlyBudget = Number.isFinite(budget) && budget >= 0 && budget <= 1000000000 ? budget : 40000;
+    base.autoSyncItems = typeof raw.autoSyncItems === 'boolean' ? raw.autoSyncItems : true;
+    base.autoDetectCategory = typeof raw.autoDetectCategory === 'boolean' ? raw.autoDetectCategory : true;
+    // Never import arbitrary PIN credentials from untrusted JSON backups; only allow locally stored valid hex
+    if (typeof raw.pinHash === 'string' && /^[a-f0-9]{64}$/.test(raw.pinHash) &&
+        typeof raw.pinSalt === 'string' && /^[a-f0-9]{32}$/.test(raw.pinSalt)) {
+      base.pinHash = raw.pinHash;
+      base.pinSalt = raw.pinSalt;
+    }
+    return base;
+  }
+
+  function bytesToHex(bytes) {
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function generateSaltHex() {
+    const arr = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(arr);
+    } else {
+      for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+    }
+    return bytesToHex(arr);
+  }
+
+  async function hashPin(pin, saltHex) {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('Secure crypto unavailable in this browser context');
+    }
+    const enc = new TextEncoder().encode(`${saltHex}:SalliTrackLK:${String(pin)}`);
+    let buf = await window.crypto.subtle.digest('SHA-256', enc);
+    // Stretch hash across multiple rounds to slow offline guessing
+    for (let i = 0; i < 1000; i++) {
+      buf = await window.crypto.subtle.digest('SHA-256', buf);
+    }
+    return bytesToHex(new Uint8Array(buf));
+  }
+
+  function safeEqualHex(a, b) {
+    if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+      diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
   function getCategoryObj(name) {
-    return (
+    const found =
       state.categories.find((c) => c.name === name) ||
-      DEFAULT_CATEGORIES.find((c) => c.name === name) || { name: name || 'Other', emoji: '📦', color: '#6E8281' }
-    );
+      DEFAULT_CATEGORIES.find((c) => c.name === name) || { name: sanitizeString(name, 40) || 'Other', emoji: '📦', color: '#6E8281' };
+    return { ...found, color: sanitizeHexColor(found.color, '#6E8281') };
   }
 
   function showToast(msg) {
@@ -273,21 +434,33 @@
     showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
   }
 
-  // Persistence
+  // Persistence (with strict schema sanitization)
   function loadState() {
     try {
       const savedSettings = localStorage.getItem(STORAGE_KEYS.settings);
-      if (savedSettings) state.settings = { ...state.settings, ...JSON.parse(savedSettings) };
+      if (savedSettings) {
+        state.settings = sanitizeSettings(JSON.parse(savedSettings));
+      } else {
+        state.settings = sanitizeSettings(state.settings);
+      }
       const savedCats = localStorage.getItem(STORAGE_KEYS.categories);
-      state.categories = savedCats ? JSON.parse(savedCats) : [...DEFAULT_CATEGORIES];
+      if (savedCats) {
+        const parsedCats = JSON.parse(savedCats);
+        const cleanCats = Array.isArray(parsedCats) ? parsedCats.slice(0, MAX_CATEGORIES).map(sanitizeCategory).filter(Boolean) : [];
+        state.categories = cleanCats.length > 0 ? cleanCats : [...DEFAULT_CATEGORIES];
+      } else {
+        state.categories = [...DEFAULT_CATEGORIES];
+      }
       const savedTx = localStorage.getItem(STORAGE_KEYS.expenses);
       if (savedTx) {
-        state.expenses = JSON.parse(savedTx);
+        const parsedTx = JSON.parse(savedTx);
+        state.expenses = Array.isArray(parsedTx) ? parsedTx.slice(0, MAX_EXPENSES).map(sanitizeExpense).filter(Boolean) : [];
       } else {
         state.expenses = buildSampleExpenses();
         saveExpenses();
       }
     } catch (err) {
+      state.settings = sanitizeSettings(null);
       state.categories = [...DEFAULT_CATEGORIES];
       state.expenses = buildSampleExpenses();
     }
@@ -627,10 +800,11 @@
     const isAutofilled = (f) => draft.autofilledFields.includes(f);
     const isUncertain = (f) => draft.ocrStatus && draft.ocrStatus.uncertainFields && draft.ocrStatus.uncertainFields.includes(f);
 
-    const receiptStripHtml = draft.receiptThumb
+    const safeThumb = sanitizeImageDataUrl(draft.receiptThumb);
+    const receiptStripHtml = safeThumb
       ? `
         <div class="receipt-strip">
-          <img src="${draft.receiptThumb}" alt="Receipt" class="receipt-thumb" id="${mode}_thumbPreview" />
+          <img src="${safeThumb}" alt="Receipt" class="receipt-thumb" id="${mode}_thumbPreview" />
           <div class="receipt-strip-info">
             <div class="receipt-strip-title">Scanned Bill Ready</div>
             <div class="receipt-strip-sub">Tap thumbnail to zoom · Edit any field below</div>
@@ -1482,27 +1656,34 @@
   function exportCsv() {
     const header = ['Date', 'Time', 'Merchant', 'Description', 'Category', 'Amount (LKR)', 'Payment Method', 'Items Count', 'Notes'];
     const rows = state.expenses.map((tx) => [
-      isoToDmy(tx.dateIso),
-      tx.time || '',
-      `"${String(tx.merchant || '').replace(/"/g, '""')}"`,
-      `"${String(tx.description || '').replace(/"/g, '""')}"`,
-      `"${String(tx.category || '').replace(/"/g, '""')}"`,
-      tx.amount,
-      `"${String(tx.paymentMethod || '').replace(/"/g, '""')}"`,
-      (tx.items || []).length,
-      `"${String(tx.notes || '').replace(/"/g, '""')}"`
+      csvCell(isoToDmy(tx.dateIso)),
+      csvCell(tx.time || ''),
+      csvCell(tx.merchant || ''),
+      csvCell(tx.description || ''),
+      csvCell(tx.category || ''),
+      csvCell(Number(tx.amount) || 0),
+      csvCell(tx.paymentMethod || ''),
+      csvCell((tx.items || []).length),
+      csvCell(tx.notes || '')
     ]);
-    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = [header.map(csvCell).join(','), ...rows.map((r) => r.join(','))].join('\n');
     downloadBlob(csv, `sallitrack-lk-${formatDateISO(new Date())}.csv`, 'text/csv;charset=utf-8');
     showToast('CSV report downloaded!');
   }
 
   function downloadBlob(content, filename, mime) {
+    const safeName = safeFilename(filename, 'sallitrack-export.txt');
+    if (window.AndroidBridge && typeof window.AndroidBridge.saveFile === 'function') {
+      try {
+        window.AndroidBridge.saveFile(String(content), safeName, String(mime || 'text/plain'));
+        return;
+      } catch (e) {}
+    }
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = filename;
+    a.download = safeName;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1514,6 +1695,18 @@
     document.getElementById('settingBudget').value = state.settings.monthlyBudget || '';
     document.getElementById('settingAutoSync').checked = Boolean(state.settings.autoSyncItems);
     document.getElementById('settingAutoCat').checked = Boolean(state.settings.autoDetectCategory);
+
+    const hasPin = Boolean(state.settings.pinHash && state.settings.pinSalt);
+    const pinLbl = document.getElementById('pinStatusLabel');
+    const pinSub = document.getElementById('pinStatusSub');
+    const pinBtn = document.getElementById('btnManagePin');
+    const pinRow = document.getElementById('pinActionRow');
+    if (pinLbl && pinSub && pinBtn && pinRow) {
+      pinLbl.textContent = hasPin ? 'PIN Lock: On 🔒' : 'PIN Lock: Off';
+      pinSub.textContent = hasPin ? 'App protected with salted SHA-256 PIN' : 'Tap to set a 4–6 digit PIN';
+      pinBtn.textContent = hasPin ? 'Change PIN' : 'Set PIN';
+      pinRow.classList.toggle('hidden', !hasPin);
+    }
 
     const catHost = document.getElementById('customCatList');
     catHost.innerHTML = state.categories
@@ -1549,7 +1742,12 @@
   }
 
   function openReceiptZoomModal(dataUrl) {
-    openModal('Scanned Bill Photo', `<img src="${dataUrl}" alt="Scanned receipt" class="modal-receipt-img" />`);
+    const safeUrl = sanitizeImageDataUrl(dataUrl);
+    if (!safeUrl) {
+      showToast('Invalid receipt image');
+      return;
+    }
+    openModal('Scanned Bill Photo', `<img src="${safeUrl}" alt="Scanned receipt" class="modal-receipt-img" />`);
   }
 
   function openExpenseModal(id) {
@@ -1565,7 +1763,7 @@
               .map(
                 (it) => `
                 <div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0;border-bottom:1px dashed #E2EAE6;">
-                  <span>${escapeHtml(it.name)} × ${it.qty}</span>
+                  <span>${escapeHtml(it.name)} × ${escapeHtml(it.qty)}</span>
                   <strong>${formatLKR((it.qty || 1) * (it.unitPrice || 0))}</strong>
                 </div>
               `
@@ -1575,8 +1773,9 @@
         `
         : '';
 
-    const receiptHtml = tx.receiptThumb
-      ? `<div style="margin-top:14px;"><img src="${tx.receiptThumb}" alt="Receipt" class="modal-receipt-img" style="max-height:240px;" /></div>`
+    const safeReceipt = sanitizeImageDataUrl(tx.receiptThumb);
+    const receiptHtml = safeReceipt
+      ? `<div style="margin-top:14px;"><img src="${safeReceipt}" alt="Receipt" class="modal-receipt-img" style="max-height:240px;" /></div>`
       : '';
 
     openModal(
@@ -1711,9 +1910,10 @@
     });
 
     document.getElementById('btnAddCategory').addEventListener('click', () => {
-      const emoji = (document.getElementById('newCatEmoji').value || '🏷️').trim();
-      const name = (document.getElementById('newCatName').value || '').trim();
+      const emoji = sanitizeString(document.getElementById('newCatEmoji').value || '🏷️', 6) || '🏷️';
+      const name = sanitizeString(document.getElementById('newCatName').value || '', 40);
       if (!name) return showToast('Enter a category name');
+      if (state.categories.length >= MAX_CATEGORIES) return showToast('Maximum category limit reached');
       if (state.categories.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
         return showToast('Category already exists');
       }
@@ -1724,8 +1924,162 @@
       showToast(`Added "${name}" category`);
     });
 
+    // Security & PIN Lock controls
+    const lockOverlay = document.getElementById('appLockOverlay');
+    const lockPinInput = document.getElementById('lockPinInput');
+    const lockErrorMsg = document.getElementById('lockErrorMsg');
+
+    function showLockScreen() {
+      if (!state.settings.pinHash || !state.settings.pinSalt) return;
+      lockPinInput.value = '';
+      lockErrorMsg.classList.add('hidden');
+      lockOverlay.classList.remove('hidden');
+      setTimeout(() => lockPinInput.focus(), 100);
+    }
+
+    async function attemptUnlock() {
+      const now = Date.now();
+      if (now < pinLockoutUntil) {
+        const secs = Math.ceil((pinLockoutUntil - now) / 1000);
+        lockErrorMsg.textContent = `Too many attempts. Wait ${secs}s.`;
+        lockErrorMsg.classList.remove('hidden');
+        return;
+      }
+      const entered = (lockPinInput.value || '').trim();
+      if (!/^\d{4,6}$/.test(entered)) {
+        lockErrorMsg.textContent = 'Enter a 4–6 digit PIN.';
+        lockErrorMsg.classList.remove('hidden');
+        return;
+      }
+      try {
+        const candidateHash = await hashPin(entered, state.settings.pinSalt);
+        if (safeEqualHex(candidateHash, state.settings.pinHash)) {
+          pinFailedAttempts = 0;
+          pinLockoutUntil = 0;
+          lockPinInput.value = '';
+          lockErrorMsg.classList.add('hidden');
+          lockOverlay.classList.add('hidden');
+          showToast('Unlocked!');
+        } else {
+          pinFailedAttempts += 1;
+          lockPinInput.value = '';
+          if (pinFailedAttempts >= MAX_PIN_ATTEMPTS) {
+            pinLockoutUntil = Date.now() + PIN_LOCKOUT_MS;
+            pinFailedAttempts = 0;
+            lockErrorMsg.textContent = 'Locked for 30 seconds due to failed attempts.';
+          } else {
+            lockErrorMsg.textContent = `Wrong PIN (${MAX_PIN_ATTEMPTS - pinFailedAttempts} tries left).`;
+          }
+          lockErrorMsg.classList.remove('hidden');
+        }
+      } catch (err) {
+        lockErrorMsg.textContent = 'Secure unlock unavailable in this context.';
+        lockErrorMsg.classList.remove('hidden');
+      }
+    }
+
+    document.getElementById('btnUnlockApp').addEventListener('click', attemptUnlock);
+    lockPinInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') attemptUnlock();
+    });
+
+    document.getElementById('btnManagePin').addEventListener('click', () => {
+      const hasPin = Boolean(state.settings.pinHash && state.settings.pinSalt);
+      openModal(
+        hasPin ? 'Change App Lock PIN' : 'Set App Lock PIN',
+        `
+          <p class="ocr-note" style="margin:0 0 12px;">Your PIN is hashed with a random salt (SHA-256) and never stored in plain text.</p>
+          ${hasPin ? '<div class="field"><label class="field-label" for="pinOldInput">Current PIN</label><input id="pinOldInput" class="input" type="password" inputmode="numeric" maxlength="6" placeholder="Current PIN" /></div>' : ''}
+          <div class="field"><label class="field-label" for="pinNewInput">New PIN (4–6 digits)</label><input id="pinNewInput" class="input" type="password" inputmode="numeric" maxlength="6" placeholder="e.g. 2580" /></div>
+          <div class="field"><label class="field-label" for="pinConfirmInput">Confirm PIN</label><input id="pinConfirmInput" class="input" type="password" inputmode="numeric" maxlength="6" placeholder="Repeat PIN" /></div>
+          <p id="pinModalErr" class="ocr-inline-warn hidden"></p>
+          <button type="button" class="btn btn-primary btn-block mt-14" id="btnSavePin">Save PIN Lock</button>
+        `
+      );
+      document.getElementById('btnSavePin').addEventListener('click', async () => {
+        const errEl = document.getElementById('pinModalErr');
+        const np = (document.getElementById('pinNewInput').value || '').trim();
+        const cp = (document.getElementById('pinConfirmInput').value || '').trim();
+        if (hasPin) {
+          const op = (document.getElementById('pinOldInput').value || '').trim();
+          const oldHash = await hashPin(op, state.settings.pinSalt);
+          if (!safeEqualHex(oldHash, state.settings.pinHash)) {
+            errEl.textContent = 'Current PIN is incorrect.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+        }
+        if (!/^\d{4,6}$/.test(np)) {
+          errEl.textContent = 'PIN must be 4 to 6 digits.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        if (np !== cp) {
+          errEl.textContent = 'PIN entries do not match.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        try {
+          const salt = generateSaltHex();
+          const hash = await hashPin(np, salt);
+          state.settings.pinSalt = salt;
+          state.settings.pinHash = hash;
+          saveSettings();
+          closeModal();
+          renderSettings();
+          showToast('PIN Lock enabled!');
+        } catch (err) {
+          errEl.textContent = 'HTTPS or secure browser context required for PIN lock.';
+          errEl.classList.remove('hidden');
+        }
+      });
+    });
+
+    document.getElementById('btnLockNow').addEventListener('click', showLockScreen);
+
+    document.getElementById('btnRemovePin').addEventListener('click', () => {
+      openModal(
+        'Remove PIN Lock',
+        `
+          <p class="ocr-note" style="margin:0 0 12px;">Enter your current PIN to disable App Lock.</p>
+          <div class="field"><input id="pinRemoveInput" class="input" type="password" inputmode="numeric" maxlength="6" placeholder="Current PIN" /></div>
+          <p id="pinRemoveErr" class="ocr-inline-warn hidden"></p>
+          <button type="button" class="btn btn-danger btn-block mt-14" id="btnConfirmRemovePin">Disable PIN Lock</button>
+        `
+      );
+      document.getElementById('btnConfirmRemovePin').addEventListener('click', async () => {
+        const op = (document.getElementById('pinRemoveInput').value || '').trim();
+        const errEl = document.getElementById('pinRemoveErr');
+        const oldHash = await hashPin(op, state.settings.pinSalt);
+        if (!safeEqualHex(oldHash, state.settings.pinHash)) {
+          errEl.textContent = 'Incorrect PIN.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        state.settings.pinHash = '';
+        state.settings.pinSalt = '';
+        saveSettings();
+        closeModal();
+        renderSettings();
+        showToast('PIN Lock removed');
+      });
+    });
+
+    // JSON Export (never export PIN hash/salt!)
     document.getElementById('btnExportJson').addEventListener('click', () => {
-      const payload = JSON.stringify({ expenses: state.expenses, categories: state.categories, settings: state.settings }, null, 2);
+      const safeSettings = {
+        lang: state.settings.lang,
+        monthlyBudget: state.settings.monthlyBudget,
+        autoSyncItems: state.settings.autoSyncItems,
+        autoDetectCategory: state.settings.autoDetectCategory
+      };
+      const payload = JSON.stringify({
+        schemaVersion: 2,
+        exportedAt: new Date().toISOString(),
+        expenses: state.expenses,
+        categories: state.categories,
+        settings: safeSettings
+      }, null, 2);
       downloadBlob(payload, `sallitrack-lk-backup-${formatDateISO(new Date())}.json`, 'application/json');
       showToast('JSON backup downloaded!');
     });
@@ -1734,18 +2088,43 @@
     document.getElementById('importJsonInput').addEventListener('change', (e) => {
       const file = e.target.files && e.target.files[0];
       if (!file) return;
+      if (file.size > MAX_BACKUP_BYTES) {
+        showToast('Backup file too large (max 5 MB)');
+        e.target.value = '';
+        return;
+      }
       const r = new FileReader();
       r.onload = () => {
         try {
-          const parsed = JSON.parse(r.result);
-          if (Array.isArray(parsed.expenses)) state.expenses = parsed.expenses;
-          if (Array.isArray(parsed.categories)) state.categories = parsed.categories;
-          if (parsed.settings) state.settings = { ...state.settings, ...parsed.settings };
+          const parsed = JSON.parse(String(r.result || ''));
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Invalid structure');
+          }
+          const nextExpenses = Array.isArray(parsed.expenses)
+            ? parsed.expenses.slice(0, MAX_EXPENSES).map(sanitizeExpense).filter(Boolean)
+            : null;
+          const nextCats = Array.isArray(parsed.categories)
+            ? parsed.categories.slice(0, MAX_CATEGORIES).map(sanitizeCategory).filter(Boolean)
+            : null;
+          if (!nextExpenses && !nextCats && !parsed.settings) {
+            throw new Error('Empty backup');
+          }
+          if (!confirm('Restore this backup? Current data will be replaced.')) return;
+          if (nextExpenses) state.expenses = nextExpenses;
+          if (nextCats && nextCats.length > 0) state.categories = nextCats;
+          if (parsed.settings && typeof parsed.settings === 'object') {
+            const clean = sanitizeSettings(parsed.settings);
+            // Always preserve the device's existing local PIN lock
+            state.settings.lang = clean.lang;
+            state.settings.monthlyBudget = clean.monthlyBudget;
+            state.settings.autoSyncItems = clean.autoSyncItems;
+            state.settings.autoDetectCategory = clean.autoDetectCategory;
+          }
           saveExpenses(); saveCategories(); saveSettings();
-          applyI18n(); renderSettings();
-          showToast('Backup restored!');
+          applyI18n(); renderSettings(); renderHome();
+          showToast(`Backup restored (${state.expenses.length} bills)!`);
         } catch (err) {
-          showToast('Invalid backup file');
+          showToast('Invalid or unsafe backup file');
         }
       };
       r.readAsText(file);
@@ -1772,6 +2151,22 @@
     document.getElementById('appModal').addEventListener('click', (e) => {
       if (e.target.id === 'appModal') closeModal();
     });
+
+    // Re-lock when returning to app after leaving background (if PIN enabled)
+    let hiddenAt = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (!state.settings.pinHash || !state.settings.pinSalt) return;
+      if (document.hidden) {
+        hiddenAt = Date.now();
+      } else if (hiddenAt && Date.now() - hiddenAt > 60000) {
+        showLockScreen();
+      }
+    });
+
+    // Show lock screen immediately on startup if PIN is enabled
+    if (state.settings.pinHash && state.settings.pinSalt) {
+      showLockScreen();
+    }
   }
 
   // Register Service Worker if served over http(s)

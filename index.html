@@ -7,6 +7,8 @@
   <meta name="description" content="SalliTrack LK — Sri Lankan LKR money manager with mobile camera bill scanning, OCR auto-fill, and item-by-item total calculation." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; worker-src 'self' blob: https://cdn.jsdelivr.net; connect-src 'self' https://cdn.jsdelivr.net https://tessdata.projectnaptha.com https://fonts.googleapis.com https://fonts.gstatic.com; object-src 'none'; base-uri 'self'; form-action 'self';" />
   <title>SalliTrack LK — Money Manager &amp; Bill Scanner</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
@@ -360,6 +362,23 @@
         </div>
 
         <div class="card">
+          <h2 class="card-title" style="margin-bottom:6px;" data-i18n="security_title">Security &amp; App Lock</h2>
+          <p class="ocr-note" style="margin:0 0 12px;" data-i18n="security_desc">Protect your financial records on shared or lost phones with a salted SHA-256 PIN lock.</p>
+          <div class="setting-row" style="padding-top:4px;">
+            <div class="setting-info">
+              <h4 id="pinStatusLabel">PIN Lock: Off</h4>
+              <p id="pinStatusSub">Tap to set a 4–6 digit PIN</p>
+            </div>
+            <button class="btn btn-mint btn-sm" id="btnManagePin" type="button">Set PIN</button>
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px;" id="pinActionRow" class="hidden">
+            <button class="btn btn-outline btn-sm btn-block" id="btnLockNow" type="button">Lock Now</button>
+            <button class="btn btn-danger btn-sm btn-block" id="btnRemovePin" type="button">Remove PIN</button>
+          </div>
+          <p class="ocr-note" style="margin:10px 0 0;">All receipts and bills stay privately on this device. No external servers receive your financial data.</p>
+        </div>
+
+        <div class="card">
           <h2 class="card-title" style="margin-bottom:12px;" data-i18n="data_backup">Data &amp; Backup</h2>
           <div style="display:flex;flex-direction:column;gap:9px;">
             <button class="btn btn-mint btn-block" id="btnExportJson" type="button" data-i18n="backup_json">Download JSON Backup</button>
@@ -445,11 +464,29 @@
     </div>
   </div>
 
+  <!-- App Lock Overlay (Salted SHA-256 PIN) -->
+  <div class="lock-overlay hidden" id="appLockOverlay" role="dialog" aria-modal="true" aria-label="App Locked">
+    <div class="lock-card">
+      <div class="brand-icon" style="width:48px;height:48px;margin:0 auto 14px;" aria-hidden="true">
+        <svg viewBox="0 0 28 28" fill="none" style="width:28px;height:28px;">
+          <rect x="6" y="12" width="16" height="12" rx="3" stroke="#fff" stroke-width="2.1"/>
+          <path d="M9.5 12V8.8a4.5 4.5 0 0 1 9 0V12" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/>
+          <circle cx="14" cy="18" r="1.6" fill="#fff"/>
+        </svg>
+      </div>
+      <h2 style="margin:0;font-size:20px;font-weight:800;color:#fff;">SalliTrack LK Locked</h2>
+      <p id="lockOverlaySub" style="margin:6px 0 16px;font-size:13px;color:rgba(255,255,255,0.72);">Enter your PIN to unlock</p>
+      <input type="password" inputmode="numeric" maxlength="6" autocomplete="off" id="lockPinInput" class="input lock-pin-input" placeholder="••••" />
+      <p id="lockErrorMsg" class="lock-error hidden"></p>
+      <button type="button" class="btn btn-primary btn-block mt-14" id="btnUnlockApp">Unlock</button>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <!-- Tesseract.js OCR Engine (loaded lazily when scanning real photos) -->
-  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js" defer></script>
+  <!-- Tesseract.js OCR Engine (pinned + SRI verified) -->
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" integrity="sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F" crossorigin="anonymous" defer></script>
   <script src="./ocr.js"></script>
   <script src="./app.js"></script>
 </body>
